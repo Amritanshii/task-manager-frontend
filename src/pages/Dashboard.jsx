@@ -42,6 +42,27 @@ export default function Dashboard() {
   const [search,   setSearch]   = useState('');
   const [modal,    setModal]    = useState(null); // null | 'new' | task-object
   const [view,     setView]     = useState('grid'); // 'grid' | 'list'
+  const [globalStats, setGlobalStats] = useState({ total:0, todo:0, inProgress:0, done:0, high:0 });
+
+  const fetchGlobalStats = useCallback(async () => {
+    try {
+      const fn = user?.role === 'admin' ? adminGetTasks : getTasks;
+      const [allRes, todoRes, inProgRes, doneRes, highRes] = await Promise.all([
+        fn({ page:1, page_size:1 }),
+        fn({ page:1, page_size:1, status:'todo' }),
+        fn({ page:1, page_size:1, status:'in_progress' }),
+        fn({ page:1, page_size:1, status:'done' }),
+        fn({ page:1, page_size:1, priority:'high' }),
+      ]);
+      setGlobalStats({
+        total:      allRes.data.total,
+        todo:       todoRes.data.total,
+        inProgress: inProgRes.data.total,
+        done:       doneRes.data.total,
+        high:       highRes.data.total,
+      });
+    } catch { /* stats are non-critical, fail silently */ }
+  }, [user]);
 
   const fetchTasks = useCallback(async () => {
     setLoading(true);
@@ -57,20 +78,19 @@ export default function Dashboard() {
     finally { setLoading(false); }
   }, [page, status, priority, user]);
 
-  useEffect(() => { fetchTasks(); }, [fetchTasks]);
+  const refreshAll = useCallback(() => {
+    fetchTasks();
+    fetchGlobalStats();
+  }, [fetchTasks, fetchGlobalStats]);
+
+  useEffect(() => { fetchTasks(); fetchGlobalStats(); }, [fetchTasks, fetchGlobalStats]);
   useEffect(() => { setPage(1); }, [status, priority]);
 
   const filtered = search.trim()
     ? tasks.filter(t => t.title.toLowerCase().includes(search.toLowerCase()) || t.description?.toLowerCase().includes(search.toLowerCase()))
     : tasks;
 
-  const stats = {
-    total: total,
-    todo: tasks.filter(t=>t.status==='todo').length,
-    inProgress: tasks.filter(t=>t.status==='in_progress').length,
-    done: tasks.filter(t=>t.status==='done').length,
-    high: tasks.filter(t=>t.priority==='high').length,
-  };
+  const stats = globalStats;
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
   return (
@@ -147,7 +167,7 @@ export default function Dashboard() {
             gap: 14,
           }}>
             {filtered.map(t => (
-              <TaskCard key={t.id} task={t} onEdit={setModal} onRefresh={fetchTasks} />
+              <TaskCard key={t.id} task={t} onEdit={setModal} onRefresh={refreshAll} />
             ))}
           </div>
         )}
@@ -182,7 +202,7 @@ export default function Dashboard() {
         <TaskModal
           task={modal === 'new' ? null : modal}
           onClose={() => setModal(null)}
-          onSaved={fetchTasks}
+          onSaved={refreshAll}
         />
       )}
     </div>
